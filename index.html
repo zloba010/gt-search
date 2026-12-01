@@ -442,7 +442,7 @@
 <script>
 const STORAGE_KEY = 'gt_search_express_v1';
 const CACHE_KEY = 'gt_search_cache_v1';
-const CACHE_TTL = 1000 * 60 * 60 * 24; // 24 часа
+const CACHE_TTL = 1000 * 60 * 60 * 24;
 
 const DEFAULT_EXPRESS = [
   { title: 'YouTube',    url: 'https://youtube.com' },
@@ -451,6 +451,15 @@ const DEFAULT_EXPRESS = [
   { title: 'Reddit',     url: 'https://reddit.com' },
   { title: 'Stack Overflow', url: 'https://stackoverflow.com' },
   { title: 'Habr',       url: 'https://habr.com' }
+];
+
+// SearXNG инстансы с поддержкой JSON API
+const SEARXNG_INSTANCES = [
+  'https://searx.be',
+  'https://search.bus-hit.me',
+  'https://searxng.site',
+  'https://search.sapti.me',
+  'https://paulgo.io'
 ];
 
 function parseRoute() {
@@ -594,7 +603,6 @@ function handleRoute() {
   else showHome();
 }
 
-// Кэш результатов
 function getCachedResults(query) {
   try {
     const cache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
@@ -621,25 +629,21 @@ function escapeHtml(s) {
   }[c]));
 }
 
-// DuckDuckGo HTML-версия — намного быстрее
-async function fetchDuckDuckGo(query) {
-  const url = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
-  
-  // Используем быстрый прокси
-  const proxies = [
-    u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
-    u => 'https://corsproxy.io/?' + encodeURIComponent(u)
-  ];
-
-  for (const makeUrl of proxies) {
+// Поиск через SearXNG API
+async function fetchSearXNG(query) {
+  for (const instance of SEARXNG_INSTANCES) {
     try {
-      const res = await fetch(makeUrl(url), { 
+      const url = `${instance}/search?q=${encodeURIComponent(query)}&format=json&language=ru-RU`;
+      const res = await fetch(url, {
         method: 'GET',
-        signal: AbortSignal.timeout(5000) // 5 секунд таймаут
+        signal: AbortSignal.timeout(4000)
       });
+      
       if (res.ok) {
-        const text = await res.text();
-        if (text && text.length > 500) return text;
+        const data = await res.json();
+        if (data.results && data.results.length > 0) {
+          return data.results;
+        }
       }
     } catch(e) {
       continue;
@@ -648,49 +652,30 @@ async function fetchDuckDuckGo(query) {
   throw new Error('Не удалось получить результаты поиска');
 }
 
-function parseDuckDuckGo(html) {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const results = [];
-
-  // DuckDuckGo HTML: .result, .result__body
-  const items = doc.querySelectorAll('.result, .web-result');
-
-  items.forEach(el => {
-    const a = el.querySelector('.result__a, .result__url, a.result__snippet');
-    if (!a) return;
-
-    const href = a.getAttribute('href');
-    if (!href || href.startsWith('/') || href.includes('duckduckgo.com')) return;
-
-    // Заголовок
-    const titleEl = el.querySelector('.result__a, h2');
-    const title = titleEl ? titleEl.textContent.trim() : '';
-    if (!title) return;
-
-    // Описание
-    const snippetEl = el.querySelector('.result__snippet');
-    const snippet = snippetEl ? snippetEl.textContent.trim() : '';
-
-    // Домен
+function parseSearXNGResults(results) {
+  return results.map(item => {
     let domain = '';
     let favicon = '';
     try {
-      const u = new URL(href);
+      const u = new URL(item.url);
       domain = u.hostname.replace(/^www\./, '');
       favicon = 'https://www.google.com/s2/favicons?sz=32&domain=' + u.hostname;
     } catch(e) {}
 
-    if (results.some(r => r.url === href)) return;
-
-    results.push({ title, url: href, snippet, domain, favicon });
-  });
-
-  return results;
+    return {
+      title: item.title || '',
+      url: item.url || '',
+      snippet: item.content || '',
+      domain: domain,
+      favicon: favicon,
+      engine: item.engine || ''
+    };
+  }).filter(item => item.title && item.url);
 }
 
-function renderResults(items, query) {
+function renderResults(items, query, elapsed) {
   const body = document.getElementById('resultsBody');
-  let htmlOut = `<div class="results-meta">Найдено результатов: ${items.length} по запросу «${escapeHtml(query)}»</div>`;
+  let htmlOut = `<div class="results-meta">Найдено результатов: ${items.length} по запросу «${escapeHtml(query)}» (${elapsed} сек)</div>`;
   
   items.forEach((item, idx) => {
     htmlOut += `
@@ -698,6 +683,7 @@ function renderResults(items, query) {
         <div class="result-source">
           ${item.favicon ? `<img src="${item.favicon}" alt="" onerror="this.style.visibility='hidden'">` : ''}
           <span class="domain">${escapeHtml(item.domain || item.url)}</span>
+          ${item.engine ? `<span style="margin-left:auto;font-size:11px;opacity:0.6">via ${escapeHtml(item.engine)}</span>` : ''}
         </div>
         <h3 class="result-title">
           <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">${escapeHtml(item.title)}</a>
@@ -713,10 +699,9 @@ function renderResults(items, query) {
 async function performSearch(query) {
   const body = document.getElementById('resultsBody');
   
-  // Проверяем кэш
   const cached = getCachedResults(query);
   if (cached) {
-    renderResults(cached, query);
+    renderResults(cached, query, '0.01');
     return;
   }
 
@@ -729,8 +714,8 @@ async function performSearch(query) {
 
   try {
     const startTime = Date.now();
-    const html = await fetchDuckDuckGo(query);
-    const items = parseDuckDuckGo(html);
+    const rawResults = await fetchSearXNG(query);
+    const items = parseSearXNGResults(rawResults);
     const elapsed = ((Date.now() - startTime) / 1000).toFixed(2);
 
     if (items.length === 0) {
@@ -743,16 +728,8 @@ async function performSearch(query) {
       return;
     }
 
-    // Сохраняем в кэш
     setCachedResults(query, items);
-    
-    renderResults(items, query);
-    
-    // Обновляем мету с временем
-    const meta = body.querySelector('.results-meta');
-    if (meta) {
-      meta.textContent += ` (${elapsed} сек)`;
-    }
+    renderResults(items, query, elapsed);
   } catch (err) {
     body.innerHTML = `
       <div class="error-box">
