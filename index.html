@@ -31,7 +31,6 @@
   a { color: var(--link); text-decoration: none; }
   a:hover { text-decoration: underline; }
 
-  /* ===== Главная ===== */
   .home {
     min-height: 100vh;
     display: flex;
@@ -92,7 +91,6 @@
   .search-btn:hover { transform: translateY(-50%) scale(1.05); }
   .search-btn svg { width: 20px; height: 20px; }
 
-  /* Экспресс-панель */
   .express {
     margin-top: 48px;
     width: 100%;
@@ -177,7 +175,6 @@
     text-overflow: ellipsis;
   }
 
-  /* ===== Страница результатов ===== */
   .results-page { display: none; min-height: 100vh; }
   .results-page.active { display: block; }
   .home.active { display: flex; }
@@ -252,6 +249,11 @@
     margin-bottom: 26px;
     padding-bottom: 22px;
     border-bottom: 1px solid var(--border);
+    animation: fadeIn .3s ease;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
   }
   .result-item:last-child { border-bottom: none; }
   .result-source {
@@ -313,7 +315,6 @@
   }
   .error-box strong { color: var(--accent); }
 
-  /* Модальное окно добавления */
   .modal {
     display: none;
     position: fixed;
@@ -379,7 +380,6 @@
 </head>
 <body>
 
-<!-- ========== ГЛАВНАЯ ========== -->
 <main class="home active" id="home">
   <div class="logo">GT<span>Search</span></div>
   <div class="tagline">Быстрый поиск по всему интернету</div>
@@ -403,7 +403,6 @@
   </section>
 </main>
 
-<!-- ========== СТРАНИЦА РЕЗУЛЬТАТОВ ========== -->
 <main class="results-page" id="resultsPage">
   <header class="results-header">
     <div class="results-header-inner">
@@ -428,7 +427,6 @@
   </div>
 </main>
 
-<!-- ========== МОДАЛКА ========== -->
 <div class="modal" id="modal">
   <div class="modal-box">
     <h3>Добавить сайт в экспресс-панель</h3>
@@ -442,14 +440,10 @@
 </div>
 
 <script>
-/* =========================================================
-   GT Search — имитация собственного поисковика
-   Маршрутизация: /search/<запрос> или #/search/<запрос>
-   ========================================================= */
-
 const STORAGE_KEY = 'gt_search_express_v1';
+const CACHE_KEY = 'gt_search_cache_v1';
+const CACHE_TTL = 1000 * 60 * 60 * 24; // 24 часа
 
-// Дефолтные сайты экспресс-панели
 const DEFAULT_EXPRESS = [
   { title: 'YouTube',    url: 'https://youtube.com' },
   { title: 'GitHub',     url: 'https://github.com' },
@@ -459,30 +453,23 @@ const DEFAULT_EXPRESS = [
   { title: 'Habr',       url: 'https://habr.com' }
 ];
 
-/* ---------- Роутинг ---------- */
 function parseRoute() {
-  // Поддерживаем: /search/запрос, /search?query=, #/search/запрос, ?q=
   const path = location.pathname;
   const hash = location.hash;
   const params = new URLSearchParams(location.search);
 
-  // Вариант 1: /search/что-то
   const m1 = path.match(/\/search(?:\/(.*))?$/);
   if (m1 && m1[1]) return decodeURIComponent(m1[1].replace(/\+/g, ' '));
 
-  // Вариант 2: #/search/что-то
   const m2 = hash.match(/^#\/search\/(.+)$/);
   if (m2) return decodeURIComponent(m2[1].replace(/\+/g, ' '));
 
-  // Вариант 3: ?q=...
   if (params.get('q')) return params.get('q');
 
   return null;
 }
 
 function navigateToSearch(query) {
-  // Используем hash-роутинг для совместимости со статическим хостингом (GitHub Pages)
-  // Визуально URL будет: domain/#/search/запрос
   location.hash = '#/search/' + encodeURIComponent(query);
 }
 
@@ -506,7 +493,6 @@ function showResults(query) {
   performSearch(query);
 }
 
-/* ---------- Экспресс-панель ---------- */
 function loadExpress() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -553,7 +539,6 @@ function renderExpress() {
     grid.appendChild(el);
   });
 
-  // Удаление
   grid.querySelectorAll('.remove').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
@@ -567,7 +552,6 @@ function renderExpress() {
   });
 }
 
-/* ---------- Модалка добавления ---------- */
 const modal = document.getElementById('modal');
 document.getElementById('addBtn').addEventListener('click', () => {
   document.getElementById('modalTitle').value = '';
@@ -589,7 +573,6 @@ document.getElementById('modalSave').addEventListener('click', () => {
   modal.classList.remove('active');
 });
 
-/* ---------- Формы ---------- */
 document.getElementById('homeForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const q = document.getElementById('homeInput').value.trim();
@@ -611,24 +594,25 @@ function handleRoute() {
   else showHome();
 }
 
-/* ---------- Поиск (парсинг Яндекса через CORS-прокси) ---------- */
-const PROXIES = [
-  q => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(q),
-  q => 'https://corsproxy.io/?' + encodeURIComponent(q),
-  q => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(q)
-];
+// Кэш результатов
+function getCachedResults(query) {
+  try {
+    const cache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+    const key = query.toLowerCase();
+    const item = cache[key];
+    if (item && Date.now() - item.time < CACHE_TTL) {
+      return item.results;
+    }
+  } catch(e) {}
+  return null;
+}
 
-async function fetchWithProxy(url) {
-  for (const makeUrl of PROXIES) {
-    try {
-      const res = await fetch(makeUrl(url), { method: 'GET' });
-      if (res.ok) {
-        const text = await res.text();
-        if (text && text.length > 200) return text;
-      }
-    } catch(e) { /* пробуем следующий */ }
-  }
-  throw new Error('Не удалось получить данные от поисковой системы');
+function setCachedResults(query, results) {
+  try {
+    const cache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+    cache[query.toLowerCase()] = { results, time: Date.now() };
+    localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+  } catch(e) {}
 }
 
 function escapeHtml(s) {
@@ -637,35 +621,57 @@ function escapeHtml(s) {
   }[c]));
 }
 
-function parseYandex(html) {
+// DuckDuckGo HTML-версия — намного быстрее
+async function fetchDuckDuckGo(query) {
+  const url = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
+  
+  // Используем быстрый прокси
+  const proxies = [
+    u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
+    u => 'https://corsproxy.io/?' + encodeURIComponent(u)
+  ];
+
+  for (const makeUrl of proxies) {
+    try {
+      const res = await fetch(makeUrl(url), { 
+        method: 'GET',
+        signal: AbortSignal.timeout(5000) // 5 секунд таймаут
+      });
+      if (res.ok) {
+        const text = await res.text();
+        if (text && text.length > 500) return text;
+      }
+    } catch(e) {
+      continue;
+    }
+  }
+  throw new Error('Не удалось получить результаты поиска');
+}
+
+function parseDuckDuckGo(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const results = [];
 
-  // Яндекс: блоки .serp-item, .organic, .search-result и т.п.
-  const candidates = doc.querySelectorAll(
-    '.serp-item, .organic, .search-result, [data-cid]'
-  );
+  // DuckDuckGo HTML: .result, .result__body
+  const items = doc.querySelectorAll('.result, .web-result');
 
-  candidates.forEach(el => {
-    // Пропускаем рекламу
-    if (el.querySelector('.serp-adv, .adv, [data-bem*="adv"]')) return;
-
-    const a = el.querySelector('a[href^="http"]');
+  items.forEach(el => {
+    const a = el.querySelector('.result__a, .result__url, a.result__snippet');
     if (!a) return;
 
     const href = a.getAttribute('href');
-    if (!href || href.startsWith('/') || href.includes('yandex.ru') && href.includes('/search')) return;
+    if (!href || href.startsWith('/') || href.includes('duckduckgo.com')) return;
 
     // Заголовок
-    const h2 = el.querySelector('h2') || el.querySelector('.organic__title') || el.querySelector('a');
-    const title = h2 ? h2.textContent.trim() : '';
+    const titleEl = el.querySelector('.result__a, h2');
+    const title = titleEl ? titleEl.textContent.trim() : '';
     if (!title) return;
 
     // Описание
-    const snippetEl = el.querySelector('.text-container, .organic__text, .organic__content, .serp-item__text');
+    const snippetEl = el.querySelector('.result__snippet');
     const snippet = snippetEl ? snippetEl.textContent.trim() : '';
 
-    // Домен и иконка
+    // Домен
     let domain = '';
     let favicon = '';
     try {
@@ -674,11 +680,6 @@ function parseYandex(html) {
       favicon = 'https://www.google.com/s2/favicons?sz=32&domain=' + u.hostname;
     } catch(e) {}
 
-    // Фавикон из самого Яндекса (если есть)
-    const yandexFav = el.querySelector('.favicon, .serp-favicon, img[class*="favicon"]');
-    if (yandexFav && yandexFav.src) favicon = yandexFav.src;
-
-    // Дедупликация по ссылке
     if (results.some(r => r.url === href)) return;
 
     results.push({ title, url: href, snippet, domain, favicon });
@@ -687,8 +688,38 @@ function parseYandex(html) {
   return results;
 }
 
+function renderResults(items, query) {
+  const body = document.getElementById('resultsBody');
+  let htmlOut = `<div class="results-meta">Найдено результатов: ${items.length} по запросу «${escapeHtml(query)}»</div>`;
+  
+  items.forEach((item, idx) => {
+    htmlOut += `
+      <article class="result-item" style="animation-delay: ${idx * 0.05}s">
+        <div class="result-source">
+          ${item.favicon ? `<img src="${item.favicon}" alt="" onerror="this.style.visibility='hidden'">` : ''}
+          <span class="domain">${escapeHtml(item.domain || item.url)}</span>
+        </div>
+        <h3 class="result-title">
+          <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">${escapeHtml(item.title)}</a>
+        </h3>
+        ${item.snippet ? `<div class="result-snippet">${escapeHtml(item.snippet)}</div>` : ''}
+      </article>
+    `;
+  });
+  
+  body.innerHTML = htmlOut;
+}
+
 async function performSearch(query) {
   const body = document.getElementById('resultsBody');
+  
+  // Проверяем кэш
+  const cached = getCachedResults(query);
+  if (cached) {
+    renderResults(cached, query);
+    return;
+  }
+
   body.innerHTML = `
     <div class="loader">
       <div class="spinner"></div>
@@ -696,38 +727,32 @@ async function performSearch(query) {
     </div>
   `;
 
-  const yaUrl = 'https://yandex.ru/search/?text=' + encodeURIComponent(query) + '&lr=213';
-
   try {
-    const html = await fetchWithProxy(yaUrl);
-    const items = parseYandex(html);
+    const startTime = Date.now();
+    const html = await fetchDuckDuckGo(query);
+    const items = parseDuckDuckGo(html);
+    const elapsed = ((Date.now() - startTime) / 1000).toFixed(2);
 
     if (items.length === 0) {
       body.innerHTML = `
         <div class="error-box">
           <strong>Ничего не найдено</strong><br>
-          Попробуйте изменить запрос или загляните позже — возможно, поисковая система временно ограничила доступ.
+          Попробуйте изменить запрос.
         </div>
       `;
       return;
     }
 
-    let htmlOut = `<div class="results-meta">Найдено результатов: ${items.length} по запросу «${escapeHtml(query)}»</div>`;
-    items.forEach(item => {
-      htmlOut += `
-        <article class="result-item">
-          <div class="result-source">
-            ${item.favicon ? `<img src="${item.favicon}" alt="" onerror="this.style.visibility='hidden'">` : ''}
-            <span class="domain">${escapeHtml(item.domain || item.url)}</span>
-          </div>
-          <h3 class="result-title">
-            <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">${escapeHtml(item.title)}</a>
-          </h3>
-          ${item.snippet ? `<div class="result-snippet">${escapeHtml(item.snippet)}</div>` : ''}
-        </article>
-      `;
-    });
-    body.innerHTML = htmlOut;
+    // Сохраняем в кэш
+    setCachedResults(query, items);
+    
+    renderResults(items, query);
+    
+    // Обновляем мету с временем
+    const meta = body.querySelector('.results-meta');
+    if (meta) {
+      meta.textContent += ` (${elapsed} сек)`;
+    }
   } catch (err) {
     body.innerHTML = `
       <div class="error-box">
@@ -739,7 +764,6 @@ async function performSearch(query) {
   }
 }
 
-/* ---------- Старт ---------- */
 renderExpress();
 handleRoute();
 </script>
