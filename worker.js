@@ -1,18 +1,16 @@
 /* ============================================================
-   WEB WORKER: загрузка Qwen 2.5 0.5B и генерация
+   WEB WORKER: загрузка Gemma 3 1B и генерация
    ============================================================ */
 import { pipeline, TextStreamer, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
 
-// === ИСПРАВЛЕНИЕ 1: Включаем кэширование ===
+// === Включаем кэширование (модель не будет качаться при перезагрузке) ===
 env.useBrowserCache = true;
-
-// Для стабильной работы WASM
 env.backends.onnx.wasm.numThreads = 1;
 
 let generator = null;
 let currentModelId = null;
 
-async function getGenerator(modelId, dtype, progressCallback) {
+async function getGenerator(modelId, progressCallback) {
   if (generator && currentModelId === modelId) return generator;
 
   if (generator) {
@@ -27,11 +25,10 @@ async function getGenerator(modelId, dtype, progressCallback) {
     try {
       self.postMessage({
         status: 'progress',
-        payload: { status: 'initiate', message: `Пробую ${device}…` }
+        payload: { status: 'initiate', message: `Загрузка на ${device}…` }
       });
 
-      // === ИСПРАВЛЕНИЕ 2: Выбираем правильный dtype в зависимости от устройства ===
-      // q4f16 для WebGPU (лучшее качество), int8 для WASM (баланс)
+      // Для Gemma 3: WebGPU использует q4f16, WASM — int8
       const actualDtype = device === 'webgpu' ? 'q4f16' : 'int8';
 
       generator = await pipeline('text-generation', modelId, {
@@ -47,7 +44,7 @@ async function getGenerator(modelId, dtype, progressCallback) {
       if (device === 'webgpu') {
         self.postMessage({
           status: 'fallback',
-          payload: { message: 'WebGPU не сработал, переключаюсь на WASM' }
+          payload: { message: 'WebGPU не сработал, переключаюсь на WASM (будет медленнее)' }
         });
       } else {
         throw new Error(`Не удалось загрузить модель: ${err.message}`);
@@ -61,7 +58,7 @@ self.addEventListener('message', async (event) => {
 
   if (type === 'load') {
     try {
-      await getGenerator(payload.modelId, null, (progress) => {
+      await getGenerator(payload.modelId, (progress) => {
         self.postMessage({ status: 'progress', payload: progress });
       });
       self.postMessage({ status: 'ready', payload: { modelId: payload.modelId } });
@@ -73,8 +70,7 @@ self.addEventListener('message', async (event) => {
 
   if (type === 'generate') {
     try {
-      // Передаем modelId и ждем загрузки (если еще не загружена)
-      const gen = await getGenerator(payload.modelId, null, null);
+      const gen = await getGenerator(payload.modelId, null);
 
       const streamer = new TextStreamer(gen.tokenizer, {
         skip_prompt: true,
@@ -84,14 +80,13 @@ self.addEventListener('message', async (event) => {
         }
       });
 
-      // === ИСПРАВЛЕНИЕ 3: Правильные параметры генерации для 0.5B модели ===
+      // Настройки генерации: низкая температура для точности
       await gen(payload.messages, {
         max_new_tokens: payload.max_new_tokens || 512,
         do_sample: true,
-        temperature: 0.3,         // Снижаем температуру для точности
+        temperature: 0.3,         
         top_p: 0.9,
-        repetition_penalty: 1.2,  // Боремся с повторами
-        no_repeat_ngram_size: 3,  // Запрещаем повторять фразы
+        repetition_penalty: 1.1,  
         streamer: streamer
       });
 
