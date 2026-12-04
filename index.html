@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GT Local AI — Qwen 2.5 в браузере</title>
+<title>GT Local AI — Gemma 3 1B в браузере</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
@@ -121,7 +121,7 @@
 <main class="home" id="homePage">
   <div class="logo">GT<span>Local</span></div>
   <div class="tagline">
-    Полностью локальный AI: Qwen 2.5 0.5B работает прямо в вашем браузере. Без ключей, без лимитов, без серверов. Модель загружается один раз и кэшируется.
+    Полностью локальный AI: <b>Gemma 3 1B</b> работает прямо в вашем браузере. Без ключей и серверов. Модель скачивается один раз и кэшируется.
   </div>
   <form class="search-box" id="askForm" autocomplete="off">
     <input type="text" class="search-input" id="askInput" placeholder="Например: объясни квантовую запутанность простыми словами…" autofocus>
@@ -170,10 +170,11 @@
 /* ============================================================
    СОСТОЯНИЕ И НАСТРОЙКИ
    ============================================================ */
-const MODEL_ID = 'onnx-community/Qwen2.5-0.5B-Instruct';
-const DTYPE = 'q4'; // 4-битная квантизация — оптимальный баланс размера и качества
+// Переключились на Gemma 3 1B
+const MODEL_ID = 'onnx-community/gemma-3-1b-it-ONNX-GQA';
+const DTYPE = 'q4f16'; // Для WebGPU. Для WASM код в worker.js сам выберет int8.
 
-let conversation = [];          // история диалога [{role:'user'|'assistant', content:string}]
+let conversation = [];          
 let isGenerating = false;
 let workerReady = false;
 
@@ -275,7 +276,7 @@ function addMessage(role, content) {
     const meta = document.createElement('div');
     meta.className = 'ai-meta';
     const label = document.createElement('span');
-    label.textContent = 'Qwen 2.5 · локально';
+    label.textContent = 'Gemma 3 1B · локально';
     meta.appendChild(label);
 
     const copyBtn = document.createElement('button');
@@ -303,7 +304,6 @@ let streamText = '';
 
 function appendStreamChunk(chunk) {
   if (!streamBubble) {
-    // Первый чанк — создаём пустой бабл ассистента
     hideTyping();
     streamBubble = addMessage('ai', '');
     streamText = '';
@@ -315,7 +315,6 @@ function appendStreamChunk(chunk) {
 
 function finalizeStream() {
   if (streamBubble) {
-    // Финальный рендер на случай незакрытых тегов
     streamBubble.innerHTML = renderMarkdown(streamText);
     conversation.push({ role: 'assistant', content: streamText });
   }
@@ -399,10 +398,10 @@ async function generateResponse(userText) {
 
   showTyping();
 
-  // Формируем сообщения для модели (системный промпт + история)
+  // Строгий системный промпт для Gemma 3
   const systemPrompt = {
     role: 'system',
-    content: 'Ты — полезный ассистент. Отвечай на русском языке, кратко и по делу. Если не уверен в факте — честно скажи об этом.'
+    content: 'Ты — внимательный, точный и полезный ассистент. Отвечай на русском языке. Если тебя просят посчитать или объяснить логику — ОБЯЗАТЕЛЬНО расписывай решение по шагам (например: "Шаг 1: ... Шаг 2: ... Итог: ..."). Если ты не знаешь ответа или не уверен в факте, честно скажи об этом, не выдумывай.'
   };
 
   const messagesForModel = [systemPrompt, ...conversation.slice(-10)];
@@ -425,7 +424,7 @@ async function generateResponse(userText) {
 function openChat(firstQuestion) {
   document.getElementById('homePage').classList.add('hidden');
   document.getElementById('chatPage').classList.add('active');
-  document.title = 'GT Local AI — чат';
+  document.title = 'GT Local AI — Gemma 3 1B';
   conversation = [];
   messagesEl.innerHTML = '';
   streamBubble = null;
@@ -439,7 +438,7 @@ function goHome() {
   document.getElementById('chatPage').classList.remove('active');
   document.getElementById('askInput').value = '';
   document.getElementById('askInput').focus();
-  document.title = 'GT Local AI — Qwen 2.5 в браузере';
+  document.title = 'GT Local AI — Gemma 3 1B';
 }
 
 /* ============================================================
@@ -471,16 +470,14 @@ document.querySelectorAll('.chip').forEach(chip => {
 chatInput.addEventListener('focus', () => scrollToBottom());
 
 /* ============================================================
-   ПРЕДЗАГРУЗКА МОДЕЛИ (по желанию — можно убрать)
+   ПРЕДЗАГРУЗКА МОДЕЛИ
    ============================================================ */
-// Начинаем загрузку сразу, чтобы к первому вопросу модель уже была готова
 setModelStatus('loading', 'Начинаю загрузку модели…');
 worker.postMessage({
   type: 'load',
   payload: { modelId: MODEL_ID, dtype: DTYPE }
 });
 
-// Автофокус на главной
 document.getElementById('askInput').focus();
 </script>
 </body>
