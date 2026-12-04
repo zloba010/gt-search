@@ -3,26 +3,24 @@
    ============================================================ */
 import { pipeline, TextStreamer, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
 
-// Для стабильной работы WASM без SharedArrayBuffer (на статическом хостинге)
+// === ИСПРАВЛЕНИЕ 1: Включаем кэширование ===
+env.useBrowserCache = true;
+
+// Для стабильной работы WASM
 env.backends.onnx.wasm.numThreads = 1;
 
 let generator = null;
 let currentModelId = null;
 
-/* ============================================================
-   ЗАГРУЗКА ПАЙПЛАЙНА (с автоматическим откатом WebGPU → WASM)
-   ============================================================ */
 async function getGenerator(modelId, dtype, progressCallback) {
   if (generator && currentModelId === modelId) return generator;
 
-  // Сбрасываем предыдущий, если был
   if (generator) {
     try { await generator.dispose(); } catch (_) {}
     generator = null;
     currentModelId = null;
   }
 
-  // Пытаемся использовать WebGPU, если доступен
   const tryDevices = ['webgpu', 'wasm'];
 
   for (const device of tryDevices) {
@@ -32,8 +30,12 @@ async function getGenerator(modelId, dtype, progressCallback) {
         payload: { status: 'initiate', message: `Пробую ${device}…` }
       });
 
+      // === ИСПРАВЛЕНИЕ 2: Выбираем правильный dtype в зависимости от устройства ===
+      // q4f16 для WebGPU (лучшее качество), int8 для WASM (баланс)
+      const actualDtype = device === 'webgpu' ? 'q4f16' : 'int8';
+
       generator = await pipeline('text-generation', modelId, {
-        dtype: dtype,
+        dtype: actualDtype,
         device: device,
         progress_callback: progressCallback
       });
@@ -42,30 +44,24 @@ async function getGenerator(modelId, dtype, progressCallback) {
       return generator;
 
     } catch (err) {
-      // Если WebGPU упал — сообщаем и пробуем WASM
       if (device === 'webgpu') {
         self.postMessage({
           status: 'fallback',
           payload: { message: 'WebGPU не сработал, переключаюсь на WASM' }
         });
       } else {
-        // Если и WASM упал — это фатально
-        throw new Error(`Не удалось загрузить модель ни на WebGPU, ни на WASM: ${err.message}`);
+        throw new Error(`Не удалось загрузить модель: ${err.message}`);
       }
     }
   }
 }
 
-/* ============================================================
-   ОБРАБОТКА СООБЩЕНИЙ ОТ ОСНОВНОГО ПОТОКА
-   ============================================================ */
 self.addEventListener('message', async (event) => {
   const { type, payload } = event.data;
 
-  /* ---------- Загрузка (предзагрузка) ---------- */
   if (type === 'load') {
     try {
-      await getGenerator(payload.modelId, payload.dtype || 'q4', (progress) => {
+      await getGenerator(payload.modelId, null, (progress) => {
         self.postMessage({ status: 'progress', payload: progress });
       });
       self.postMessage({ status: 'ready', payload: { modelId: payload.modelId } });
@@ -75,12 +71,11 @@ self.addEventListener('message', async (event) => {
     return;
   }
 
-  /* ---------- Генерация ---------- */
   if (type === 'generate') {
     try {
-      const gen = await getGenerator(payload.modelId, payload.dtype || 'q4', null);
+      // Передаем modelId и ждем загрузки (если еще не загружена)
+      const gen = await getGenerator(payload.modelId, null, null);
 
-      // Стример: отправляем чанки по мере генерации
       const streamer = new TextStreamer(gen.tokenizer, {
         skip_prompt: true,
         skip_special_tokens: true,
@@ -89,12 +84,14 @@ self.addEventListener('message', async (event) => {
         }
       });
 
-      // Запускаем генерацию. Qwen принимает messages в формате [{role, content}]
+      // === ИСПРАВЛЕНИЕ 3: Правильные параметры генерации для 0.5B модели ===
       await gen(payload.messages, {
         max_new_tokens: payload.max_new_tokens || 512,
         do_sample: true,
-        temperature: 0.7,
+        temperature: 0.3,         // Снижаем температуру для точности
         top_p: 0.9,
+        repetition_penalty: 1.2,  // Боремся с повторами
+        no_repeat_ngram_size: 3,  // Запрещаем повторять фразы
         streamer: streamer
       });
 
