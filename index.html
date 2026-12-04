@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GT Search — мгновенные ответы на любые вопросы</title>
-<meta name="description" content="Задайте любой вопрос — получите точный, развёрнутый ответ с примерами и иллюстрациями.">
+<title>GT Local AI — Qwen 2.5 в браузере</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
-    --bg:#0f1115; --bg-2:#161922; --card:#1c2030; --card-hover:#232838;
+    --bg:#0f1115; --bg-2:#161922; --card:#1c2030;
     --border:#2a2f3f; --text:#e8eaf0; --text-dim:#9aa3b2;
-    --accent:#ff5a3c; --accent-2:#ff8a5c; --link:#7aa7ff; --green:#4ade80;
+    --accent:#ff5a3c; --accent-2:#ff8a5c; --link:#7aa7ff;
+    --user-bubble:#2a3347; --ai-bubble:#1c2030;
   }
   html, body {
     min-height:100%; background:radial-gradient(1200px 600px at 50% -10%, #1a1f2e 0%, var(--bg) 60%);
@@ -18,6 +18,7 @@
     -webkit-font-smoothing:antialiased;
   }
   a { color:var(--link); text-decoration:none; } a:hover { text-decoration:underline; }
+  button { font-family: inherit; }
 
   /* ===== Главная ===== */
   .home { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px; }
@@ -26,9 +27,9 @@
     background:linear-gradient(135deg,var(--accent),var(--accent-2));
     -webkit-background-clip:text; background-clip:text; color:transparent; margin-bottom:12px; user-select:none; }
   .logo span { color:var(--text); -webkit-text-fill-color:var(--text); }
-  .tagline { color:var(--text-dim); font-size:18px; margin-bottom:40px; text-align:center; max-width:560px; }
+  .tagline { color:var(--text-dim); font-size:17px; margin-bottom:36px; text-align:center; max-width:640px; line-height:1.5; }
   .search-box { width:100%; max-width:680px; position:relative; }
-  .search-input { width:100%; padding:20px 70px 20px 24px; font-size:18px; background:var(--card);
+  .search-input { width:100%; padding:20px 70px 20px 24px; font-size:17px; background:var(--card);
     border:1px solid var(--border); border-radius:16px; color:var(--text); outline:none; transition:border-color .2s, box-shadow .2s; }
   .search-input:focus { border-color:var(--accent); box-shadow:0 0 0 4px rgba(255,90,60,.15); }
   .search-btn { position:absolute; right:10px; top:50%; transform:translateY(-50%); width:48px; height:48px;
@@ -36,274 +37,451 @@
     color:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:transform .15s; }
   .search-btn:hover { transform:translateY(-50%) scale(1.05); }
   .search-btn svg { width:22px; height:22px; }
-  .examples { margin-top:32px; display:flex; gap:12px; flex-wrap:wrap; justify-content:center; max-width:680px; }
-  .examples-label { width:100%; text-align:center; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--text-dim); margin-bottom:-6px; }
-  .chip { background:var(--card); border:1px solid var(--border); padding:10px 16px; border-radius:20px;
-    font-size:14px; color:var(--text-dim); cursor:pointer; transition:all .15s; }
+  .examples { margin-top:28px; display:flex; gap:10px; flex-wrap:wrap; justify-content:center; max-width:680px; }
+  .examples-label { width:100%; text-align:center; font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--text-dim); margin-bottom:-4px; }
+  .chip { background:var(--card); border:1px solid var(--border); padding:9px 15px; border-radius:20px;
+    font-size:13px; color:var(--text-dim); cursor:pointer; transition:all .15s; }
   .chip:hover { border-color:var(--accent); color:var(--text); background:var(--card-hover); }
 
-  /* ===== Ответ ===== */
-  .answer-page { display:none; min-height:100vh; padding:24px 20px 60px; }
-  .answer-page.active { display:block; }
-  .answer-header { max-width:820px; margin:0 auto 28px; display:flex; align-items:center; gap:16px; }
-  .back-btn { width:40px; height:40px; border-radius:10px; border:1px solid var(--border); background:var(--card);
-    color:var(--text); cursor:pointer; display:flex; align-items:center; justify-content:center; transition:all .15s; }
+  /* ===== Индикатор модели ===== */
+  .model-status { margin-top:24px; font-size:12px; color:var(--text-dim); display:flex; align-items:center; gap:8px; }
+  .status-dot { width:8px; height:8px; border-radius:50%; background:#555; }
+  .status-dot.ready { background:#4ade80; }
+  .status-dot.loading { background:#fbbf24; animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity:.4; } }
+
+  /* ===== Чат ===== */
+  .chat-page { display:none; min-height:100vh; flex-direction:column; }
+  .chat-page.active { display:flex; }
+  .chat-header { display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--border);
+    background:rgba(15,17,21,.85); backdrop-filter:blur(10px); position:sticky; top:0; z-index:10; }
+  .back-btn { width:38px; height:38px; border-radius:10px; border:1px solid var(--border); background:var(--card);
+    color:var(--text); cursor:pointer; display:flex; align-items:center; justify-content:center; transition:all .15s; flex-shrink:0; }
   .back-btn:hover { border-color:var(--accent); }
-  .answer-container { max-width:820px; margin:0 auto; }
-  .user-query { font-size:28px; font-weight:700; margin-bottom:22px; line-height:1.3; }
-  .answer-card { background:var(--card); border:1px solid var(--border); border-radius:18px; padding:0; overflow:hidden;
-    animation:slideUp .4s ease; }
-  @keyframes slideUp { from{opacity:0; transform:translateY(20px);} to{opacity:1; transform:translateY(0);} }
-  .answer-img { width:100%; max-height:380px; object-fit:cover; display:block; border-bottom:1px solid var(--border); background:var(--bg-2); }
-  .answer-inner { padding:26px 28px 22px; }
-  .badge { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:8px; font-size:12px;
-    font-weight:600; margin-bottom:18px; text-transform:uppercase; letter-spacing:.5px; }
-  .badge.wiki { background:rgba(122,167,255,.12); color:var(--link); }
-  .badge.ai { background:rgba(255,90,60,.12); color:var(--accent); }
-  .definition { font-size:20px; line-height:1.5; font-weight:600; padding-left:16px; border-left:3px solid var(--accent); margin-bottom:18px; }
-  .para { font-size:16px; line-height:1.75; color:var(--text); margin-bottom:14px; }
-  .para:last-child { margin-bottom:0; }
-  .examples-block { margin-top:20px; background:var(--bg-2); border:1px solid var(--border); border-radius:12px; padding:16px 18px; }
-  .examples-block h4 { font-size:13px; text-transform:uppercase; letter-spacing:.8px; color:var(--text-dim); margin-bottom:10px; display:flex; align-items:center; gap:8px; }
-  .examples-block ul { list-style:none; }
-  .examples-block li { font-size:15px; line-height:1.6; padding:6px 0 6px 22px; position:relative; border-bottom:1px dashed var(--border); }
-  .examples-block li:last-child { border-bottom:none; }
-  .examples-block li::before { content:"▸"; position:absolute; left:0; color:var(--accent); }
-  .answer-footer { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
-    margin-top:22px; padding-top:18px; border-top:1px solid var(--border); font-size:14px; color:var(--text-dim); }
-  .copy-btn { background:transparent; border:1px solid var(--border); color:var(--text-dim); padding:8px 14px;
-    border-radius:8px; font-size:13px; cursor:pointer; transition:all .15s; }
+  .chat-header .logo { font-size:20px; margin:0; }
+
+  .chat-messages { flex:1; max-width:820px; width:100%; margin:0 auto; padding:20px 18px 10px;
+    display:flex; flex-direction:column; gap:14px; overflow-y:auto; }
+
+  .msg { display:flex; gap:10px; max-width:90%; animation:msgIn .25s ease; }
+  @keyframes msgIn { from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:translateY(0);} }
+  .msg.user { align-self:flex-end; flex-direction:row-reverse; }
+  .msg.ai { align-self:flex-start; }
+
+  .avatar { width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:12px; font-weight:700; flex-shrink:0; user-select:none; }
+  .msg.user .avatar { background:linear-gradient(135deg,#3b82f6,#2563eb); color:#fff; }
+  .msg.ai .avatar { background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff; }
+
+  .bubble { padding:12px 16px; border-radius:14px; font-size:15px; line-height:1.65; word-wrap:break-word; }
+  .msg.user .bubble { background:var(--user-bubble); border:1px solid #35415a; border-top-right-radius:4px; }
+  .msg.ai .bubble { background:var(--ai-bubble); border:1px solid var(--border); border-top-left-radius:4px; }
+  .bubble p { margin-bottom:8px; } .bubble p:last-child { margin-bottom:0; }
+  .bubble ul { margin:6px 0 8px 20px; }
+  .bubble li { margin-bottom:4px; }
+  .bubble code { background:#0d1017; padding:1px 5px; border-radius:4px; font-size:13px; font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .bubble pre { background:#0d1017; padding:10px 12px; border-radius:8px; overflow-x:auto; margin:8px 0; }
+  .bubble pre code { background:none; padding:0; }
+  .bubble strong { color:#fff; }
+
+  .typing { display:flex; gap:5px; padding:6px 2px; }
+  .typing span { width:7px; height:7px; background:var(--text-dim); border-radius:50%; animation:bounce 1.3s infinite ease-in-out both; }
+  .typing span:nth-child(1){animation-delay:-.28s;} .typing span:nth-child(2){animation-delay:-.14s;}
+  @keyframes bounce { 0%,80%,100%{transform:scale(.6); opacity:.5;} 40%{transform:scale(1); opacity:1;} }
+
+  .ai-meta { margin-top:8px; font-size:11px; color:var(--text-dim); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .copy-btn { background:transparent; border:1px solid var(--border); color:var(--text-dim); padding:3px 9px;
+    border-radius:6px; font-size:11px; cursor:pointer; transition:all .15s; }
   .copy-btn:hover { color:var(--text); border-color:var(--accent); }
-  .loading { display:flex; gap:8px; padding:10px 0 4px; }
-  .loading span { width:9px; height:9px; background:var(--text-dim); border-radius:50%; animation:bounce 1.4s infinite ease-in-out both; }
-  .loading span:nth-child(1){animation-delay:-.32s;} .loading span:nth-child(2){animation-delay:-.16s;}
-  @keyframes bounce { 0%,80%,100%{transform:scale(0);} 40%{transform:scale(1);} }
-  .loading-text { color:var(--text-dim); font-size:14px; margin-top:10px; }
-  @media (max-width:600px){ .logo{font-size:46px;} .user-query{font-size:22px;} .answer-inner{padding:20px;} .definition{font-size:18px;} }
+
+  .error-bubble .bubble { border-color:#7f1d1d; background:rgba(127,29,29,.12); }
+
+  .chat-input-bar { border-top:1px solid var(--border); padding:12px 18px 16px; background:var(--bg);
+    position:sticky; bottom:0; }
+  .chat-input-wrap { max-width:820px; margin:0 auto; display:flex; gap:10px; align-items:center; }
+  .chat-input { flex:1; padding:14px 18px; font-size:16px; background:var(--card);
+    border:1px solid var(--border); border-radius:14px; color:var(--text); outline:none; transition:border-color .2s; }
+  .chat-input:focus { border-color:var(--accent); }
+  .send-btn { width:46px; height:46px; border-radius:12px; border:none; flex-shrink:0;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; transition:transform .15s; }
+  .send-btn:hover { transform:scale(1.05); }
+  .send-btn:disabled { opacity:.4; cursor:not-allowed; transform:none; }
+  .send-btn svg { width:20px; height:20px; }
+
+  @media (max-width:600px){
+    .logo{font-size:46px;} .chat-header .logo{font-size:18px;}
+    .bubble{font-size:14px;} .msg{max-width:94%;}
+  }
 </style>
 </head>
 <body>
 
-<main class="home active" id="homePage">
-  <div class="logo">GT<span>Search</span></div>
-  <div class="tagline">Задайте любой вопрос — получите точный, развёрнутый ответ с примерами и иллюстрациями.</div>
-  <form class="search-box" id="mainForm" autocomplete="off">
-    <input type="text" class="search-input" id="mainInput" placeholder="Например: почему небо голубое? или что такое фотосинтез?" autofocus>
-    <button type="submit" class="search-btn" aria-label="Найти ответ">
+<!-- ================= ГЛАВНАЯ ================= -->
+<main class="home" id="homePage">
+  <div class="logo">GT<span>Local</span></div>
+  <div class="tagline">
+    Полностью локальный AI: Qwen 2.5 0.5B работает прямо в вашем браузере. Без ключей, без лимитов, без серверов. Модель загружается один раз и кэшируется.
+  </div>
+  <form class="search-box" id="askForm" autocomplete="off">
+    <input type="text" class="search-input" id="askInput" placeholder="Например: объясни квантовую запутанность простыми словами…" autofocus>
+    <button type="submit" class="search-btn" aria-label="Спросить">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
     </button>
   </form>
   <div class="examples" id="chips">
-    <div class="examples-label">Популярные вопросы</div>
-    <div class="chip" data-q="почему небо голубое">Почему небо голубое?</div>
-    <div class="chip" data-q="что такое фотосинтез">Что такое фотосинтез?</div>
-    <div class="chip" data-q="как работает квантовый компьютер">Как работает квантовый компьютер?</div>
-    <div class="chip" data-q="кто такой Никола Тесла">Кто такой Никола Тесла?</div>
-    <div class="chip" data-q="самая высокая гора в мире">Самая высокая гора в мире</div>
+    <div class="examples-label">Попробуйте</div>
+    <div class="chip" data-q="Объясни простыми словами, как работает квантовый компьютер">Квантовый компьютер</div>
+    <div class="chip" data-q="Почему небо голубое? Объясни физику явления">Почему небо голубое?</div>
+    <div class="chip" data-q="Кто такой Никола Тесла и чем он известен?">Никола Тесла</div>
+    <div class="chip" data-q="Напиши короткое эссе о пользе чтения">Эссе о чтении</div>
+    <div class="chip" data-q="Придумай 5 идей для домашнего проекта по программированию">Идеи для проектов</div>
+  </div>
+
+  <!-- Статус модели -->
+  <div class="model-status" id="modelStatus">
+    <span class="status-dot" id="statusDot"></span>
+    <span id="statusText">Модель не загружена</span>
   </div>
 </main>
 
-<main class="answer-page" id="answerPage">
-  <div class="answer-header">
-    <button class="back-btn" id="backBtn" title="Назад">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+<!-- ================= ЧАТ ================= -->
+<main class="chat-page" id="chatPage">
+  <div class="chat-header">
+    <button class="back-btn" id="backBtn" title="На главную">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
     </button>
-    <div class="logo" style="font-size:24px;margin:0;">GT<span>Search</span></div>
+    <div class="logo" style="font-size:20px;margin:0;">GT<span>Local</span></div>
   </div>
-  <div class="answer-container">
-    <h1 class="user-query" id="displayQuery"></h1>
-    <div class="answer-card" id="answerCard"></div>
+
+  <div class="chat-messages" id="messages"></div>
+
+  <div class="chat-input-bar">
+    <form class="chat-input-wrap" id="chatForm">
+      <input type="text" class="chat-input" id="chatInput" placeholder="Уточните вопрос…" autocomplete="off">
+      <button type="submit" class="send-btn" id="sendBtn" aria-label="Отправить">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+      </button>
+    </form>
   </div>
 </main>
 
 <script>
-/* ============ Маршрутизация ============ */
-function getQueryFromRoute(){
-  const m = location.hash.match(/^#\/ask\/(.+)$/);
-  if (m) return decodeURIComponent(m[1].replace(/\+/g,' '));
-  return null;
-}
-function navigateToAsk(q){ location.hash = '#/ask/' + encodeURIComponent(q); }
-function showHome(){
-  document.getElementById('homePage').classList.remove('hidden');
-  document.getElementById('answerPage').classList.remove('active');
-  document.getElementById('mainInput').value='';
-  document.getElementById('mainInput').focus();
-  document.title='GT Search — мгновенные ответы на любые вопросы';
-}
-function showAnswer(q){
-  document.getElementById('homePage').classList.add('hidden');
-  document.getElementById('answerPage').classList.add('active');
-  document.getElementById('displayQuery').textContent = q;
-  document.title = q + ' — GT Search';
-  document.getElementById('answerCard').innerHTML =
-    '<div class="answer-inner"><div class="loading"><span></span><span></span><span></span></div>'+
-    '<div class="loading-text">Ищу достоверный источник и формирую развёрнутый ответ…</div></div>';
-  resolveAnswer(q);
+/* ============================================================
+   СОСТОЯНИЕ И НАСТРОЙКИ
+   ============================================================ */
+const MODEL_ID = 'onnx-community/Qwen2.5-0.5B-Instruct';
+const DTYPE = 'q4'; // 4-битная квантизация — оптимальный баланс размера и качества
+
+let conversation = [];          // история диалога [{role:'user'|'assistant', content:string}]
+let isGenerating = false;
+let workerReady = false;
+
+const messagesEl = document.getElementById('messages');
+const chatInput = document.getElementById('chatInput');
+const sendBtn = document.getElementById('sendBtn');
+
+/* ============================================================
+   WEB WORKER
+   ============================================================ */
+const worker = new Worker('worker.js', { type: 'module' });
+
+worker.onmessage = (event) => {
+  const { status, payload } = event.data;
+
+  switch (status) {
+    case 'progress':
+      handleProgress(payload);
+      break;
+    case 'ready':
+      workerReady = true;
+      setModelStatus('ready', 'Модель готова');
+      break;
+    case 'stream':
+      appendStreamChunk(payload.chunk);
+      break;
+    case 'done':
+      finalizeStream();
+      break;
+    case 'error':
+      hideTyping();
+      showError(payload.message || 'Неизвестная ошибка');
+      setGenerating(false);
+      break;
+    case 'fallback':
+      console.warn('WebGPU недоступен, переключаюсь на WASM:', payload.message);
+      break;
+  }
+};
+
+worker.onerror = (err) => {
+  hideTyping();
+  showError('Ошибка Worker: ' + err.message);
+  setGenerating(false);
+};
+
+/* ============================================================
+   УТИЛИТЫ
+   ============================================================ */
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-/* ============ Нормализация запроса ============ */
-const PREFIXES = ['что такое','что за','что значит','что означает','кто такой','кто такая','кто такие',
-  'почему','зачем','как работает','как устроен','как сделать','как происходит','как','какой','какая','какие',
-  'расскажи о','расскажи про','определение','чем является','кто является','сколько весит','сколько составляет'];
-function normalizeQuery(q){
-  let s = q.trim().replace(/[?!.,;:]+$/,'').replace(/\s+/g,' ').toLowerCase();
-  for (const p of PREFIXES){ if (s.startsWith(p)){ s = s.slice(p.length).trim(); break; } }
-  s = s.replace(/^[?!\s]+/,'').trim();
-  return s.length >= 2 ? s : q.trim();
+function renderMarkdown(text) {
+  let html = esc(text);
+  html = html.replace(/```([\s\S]*?)```/g, (_, code) => `<pre><code>${code.trim()}</code></pre>`);
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  html = html.replace(/^(?:[-•]\s+.*(?:\n|$))+/gm, (block) => {
+    const items = block.trim().split('\n').map(l => `<li>${l.replace(/^[-•]\s+/, '')}</li>`).join('');
+    return `<ul>${items}</ul>`;
+  });
+  html = html.split(/\n{2,}/).map(p => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('');
+  return html || '<p></p>';
 }
 
-/* ============ Википедия (реальные данные) ============ */
-async function wikiFetch(params){
-  const base = 'https://ru.wikipedia.org/w/api.php?';
-  const res = await fetch(base + new URLSearchParams(params) + '&origin=*', { signal: AbortSignal.timeout(5000) });
-  if (!res.ok) throw new Error('wiki http '+res.status);
-  return res.json();
+function setModelStatus(state, text) {
+  const dot = document.getElementById('statusDot');
+  const label = document.getElementById('statusText');
+  dot.className = 'status-dot' + (state ? ' ' + state : '');
+  label.textContent = text;
 }
-async function searchWiki(rawQuery){
-  const core = normalizeQuery(rawQuery);
-  const s = await wikiFetch({ action:'query', list:'search', srsearch:core, srlimit:1, format:'json' });
-  const hit = s.query && s.query.search && s.query.search[0];
-  if (!hit) return null;
-  const e = await wikiFetch({ action:'query', prop:'extracts|pageimages', explaintext:1, exchars:2200,
-    exsectionformat:'plain', piprop:'thumbnail', pithumbsize:900, redirects:1, titles:hit.title, format:'json' });
-  const pages = e.query && e.query.pages;
-  if (!pages) return null;
-  const page = pages[Object.keys(pages)[0]];
-  if (!page || !page.extract || page.extract.length < 40) return null;
-  return {
-    title: page.title,
-    url: 'https://ru.wikipedia.org/wiki/' + encodeURIComponent(page.title.replace(/ /g,'_')),
-    extract: page.extract,
-    thumb: page.thumbnail ? page.thumbnail.source : null
+
+function scrollToBottom() {
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+/* ============================================================
+   UI: СООБЩЕНИЯ
+   ============================================================ */
+function addMessage(role, content) {
+  const wrap = document.createElement('div');
+  wrap.className = `msg ${role}`;
+
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar';
+  avatar.textContent = role === 'user' ? 'Вы' : 'AI';
+
+  const bubbleWrap = document.createElement('div');
+  bubbleWrap.style.maxWidth = '100%';
+
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.innerHTML = renderMarkdown(content);
+  bubbleWrap.appendChild(bubble);
+
+  if (role === 'ai') {
+    const meta = document.createElement('div');
+    meta.className = 'ai-meta';
+    const label = document.createElement('span');
+    label.textContent = 'Qwen 2.5 · локально';
+    meta.appendChild(label);
+
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'copy-btn';
+    copyBtn.textContent = 'Копировать';
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(bubble.textContent).then(() => {
+        copyBtn.textContent = 'Скопировано ✓';
+        setTimeout(() => copyBtn.textContent = 'Копировать', 1500);
+      }).catch(() => { copyBtn.textContent = 'Ошибка'; });
+    });
+    meta.appendChild(copyBtn);
+    bubbleWrap.appendChild(meta);
+  }
+
+  wrap.appendChild(avatar);
+  wrap.appendChild(bubbleWrap);
+  messagesEl.appendChild(wrap);
+  scrollToBottom();
+  return bubble;
+}
+
+let streamBubble = null;
+let streamText = '';
+
+function appendStreamChunk(chunk) {
+  if (!streamBubble) {
+    // Первый чанк — создаём пустой бабл ассистента
+    hideTyping();
+    streamBubble = addMessage('ai', '');
+    streamText = '';
+  }
+  streamText += chunk;
+  streamBubble.innerHTML = renderMarkdown(streamText);
+  scrollToBottom();
+}
+
+function finalizeStream() {
+  if (streamBubble) {
+    // Финальный рендер на случай незакрытых тегов
+    streamBubble.innerHTML = renderMarkdown(streamText);
+    conversation.push({ role: 'assistant', content: streamText });
+  }
+  streamBubble = null;
+  streamText = '';
+  setGenerating(false);
+}
+
+function showTyping() {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ai';
+  wrap.id = 'typingIndicator';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar';
+  avatar.textContent = 'AI';
+
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
+
+  wrap.appendChild(avatar);
+  wrap.appendChild(bubble);
+  messagesEl.appendChild(wrap);
+  scrollToBottom();
+}
+
+function hideTyping() {
+  document.getElementById('typingIndicator')?.remove();
+}
+
+function showError(text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ai error-bubble';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar';
+  avatar.textContent = '!';
+
+  const bubbleWrap = document.createElement('div');
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.innerHTML = renderMarkdown(text);
+
+  bubbleWrap.appendChild(bubble);
+  wrap.appendChild(avatar);
+  wrap.appendChild(bubbleWrap);
+  messagesEl.appendChild(wrap);
+  scrollToBottom();
+}
+
+/* ============================================================
+   ПРОГРЕСС ЗАГРУЗКИ
+   ============================================================ */
+function handleProgress(progress) {
+  if (progress.status === 'progress') {
+    const pct = Math.round(progress.progress || 0);
+    const file = progress.file ? ` · ${progress.file.split('/').pop()}` : '';
+    setModelStatus('loading', `Загрузка модели: ${pct}%${file}`);
+  } else if (progress.status === 'initiate') {
+    setModelStatus('loading', 'Инициализация…');
+  } else if (progress.status === 'done') {
+    setModelStatus('loading', 'Файл загружен, продолжаю…');
+  }
+}
+
+/* ============================================================
+   ЛОГИКА ГЕНЕРАЦИИ
+   ============================================================ */
+function setGenerating(val) {
+  isGenerating = val;
+  sendBtn.disabled = val;
+}
+
+async function generateResponse(userText) {
+  if (isGenerating) return;
+  setGenerating(true);
+
+  addMessage('user', userText);
+  conversation.push({ role: 'user', content: userText });
+
+  showTyping();
+
+  // Формируем сообщения для модели (системный промпт + история)
+  const systemPrompt = {
+    role: 'system',
+    content: 'Ты — полезный ассистент. Отвечай на русском языке, кратко и по делу. Если не уверен в факте — честно скажи об этом.'
   };
-}
 
-/* ============ Разбор текста на структуру ============ */
-function splitSentences(text){
-  return text.split(/(?<=[.!?…])\s+/).map(s=>s.trim()).filter(Boolean);
-}
-function looksLikeHeading(p){
-  return p.length < 60 && !/[.!?…]$/.test(p) && p.split(/\s+/).length <= 7;
-}
-const EXAMPLE_RE = /\b(наприм|к прим|в качеств[еа] .*?примера|например|пример:|так, как|в частности)/i;
-function buildStructure(extract){
-  let paras = extract.split(/\n+/).map(s=>s.trim()).filter(Boolean);
-  paras = paras.filter(p => !looksLikeHeading(p));
-  if (!paras.length) return null;
-  // первое предложение = определение
-  const firstSent = splitSentences(paras[0]);
-  let definition = firstSent[0] || paras[0];
-  if (definition.length < 8 && paras[1]) definition += ' ' + splitSentences(paras[1])[0];
-  // остальные предложения — объяснение + примеры
-  const rest = firstSent.slice(1);
-  const tail = paras.slice(1);
-  const explanation = [], examples = [];
-  const pushSentence = (sent)=>{ if (EXAMPLE_RE.test(sent)) examples.push(sent); else explanation.push(sent); };
-  rest.forEach(pushSentence);
-  tail.forEach(p => splitSentences(p).forEach(pushSentence));
-  return { definition, explanation, examples };
-}
+  const messagesForModel = [systemPrompt, ...conversation.slice(-10)];
 
-/* ============ Фолбэк (когда нет источника) ============ */
-function fallbackAnswer(q){
-  const ql = q.toLowerCase();
-  let def, expl, ex;
-  if (/почему|зачем|откуда|из-за/.test(ql)){
-    def = `Явление «${q}» объясняется совокупностью объективных причин, а не случайным стечением обстоятельств.`;
-    expl = [
-      'Во-первых, в основе лежит устойчивая физическая или логическая закономерность: система реагирует на изменения предсказуемым образом.',
-      'Во-вторых, исторически именно такой механизм оказался наиболее эффективен и закрепился как норма.',
-      'В-третьих, современные данные подтверждают, что эффект носит системный характер и воспроизводим при одинаковых условиях.'
-    ];
-    ex = [`Классический пример — ситуация, когда условия совпадают, и результат наступает ожидаемо.`,
-          `Если убрать один из ключевых факторов, эффект заметно ослабевает или исчезает.`];
-  } else if (/как|способ|метод|принцип|работает|устроен|сделать/.test(ql)){
-    def = `Разберём вопрос «${q}» по шагам — от базового принципа до практической реализации.`;
-    expl = [
-      '1. Подготовка: определите исходные данные и критерии успеха — без этого дальше двигаться бессмысленно.',
-      '2. Принцип: поймите, на какой закономерности держится решение, а не просто запоминайте шаги.',
-      '3. Реализация: выполните действия последовательно, проверяя результат на каждом контрольном шаге.',
-      '4. Анализ: оцените итог и при необходимости скорректируйте параметры.'
-    ];
-    ex = ['Например, если на шаге 2 результат не совпал с ожидаемым — вернитесь к шагу 1 и уточните вводные.',
-          'В частности, для простых случаев достаточно шагов 1 и 3.'];
-  } else if (/кто|какой человек|история|биограф/.test(ql)){
-    def = `Сведения по запросу «${q}» относятся к области истории и персоналий.`;
-    expl = [
-      'Речь идёт о человеке или группе лиц, чья деятельность оставила заметный след в своей сфере.',
-      'Для точного ответа рекомендую уточнить имя, период или область деятельности.'
-    ];
-    ex = ['Например, если указать годы жизни или профессию, поиск станет значительно точнее.'];
-  } else {
-    def = `По запросу «${q}» достоверного единого источника не найдено, поэтому даю общий, структурированный ответ.`;
-    expl = [
-      'Тема многогранна: у неё есть несколько аспектов, которые важно рассматривать вместе, а не изолированно.',
-      'Классический подход описывает предмет через его свойства и роль в более широкой системе.',
-      'Современные данные уточняют детали, но общий вывод остаётся прежним.'
-    ];
-    ex = ['Например, сравнив этот предмет с близкими аналогами, проще увидеть его особенности.'];
-  }
-  return { definition:def, explanation:expl, examples:ex, thumb:null, url:null, source:null, ai:true };
-}
-
-/* ============ Рендер ============ */
-function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function renderAnswer(data){
-  const card = document.getElementById('answerCard');
-  let html = '';
-  if (data.thumb) html += `<img class="answer-img" src="${esc(data.thumb)}" alt="" onerror="this.style.display='none'">`;
-  html += '<div class="answer-inner">';
-  html += data.ai
-    ? '<div class="badge ai">⚡ AI-ответ · без проверенного источника</div>'
-    : '<div class="badge wiki">✓ Найдено в Википедии</div>';
-  html += `<div class="definition">${esc(data.definition)}</div>`;
-  data.explanation.forEach(p => { html += `<p class="para">${esc(p)}</p>`; });
-  if (data.examples && data.examples.length){
-    html += '<div class="examples-block"><h4>💡 Примеры</h4><ul>' +
-      data.examples.map(e=>`<li>${esc(e)}</li>`).join('') + '</ul></div>';
-  }
-  html += '<div class="answer-footer">';
-  if (data.url) html += `<a href="${esc(data.url)}" target="_blank" rel="noopener">Открыть источник →</a>`;
-  else html += '<span>Источник не указан</span>';
-  html += `<button class="copy-btn" id="copyBtn">Копировать</button>`;
-  html += '</div></div>';
-  card.innerHTML = html;
-  const cb = document.getElementById('copyBtn');
-  cb.addEventListener('click', ()=>{
-    const text = [data.definition, ...data.explanation, ...(data.examples||[]).map(e=>'Пример: '+e)].join('\n\n');
-    navigator.clipboard.writeText(text).then(()=>{ cb.textContent='Скопировано ✓'; setTimeout(()=>cb.textContent='Копировать',1500); });
+  // Отправляем в Worker
+  worker.postMessage({
+    type: 'generate',
+    payload: {
+      messages: messagesForModel,
+      modelId: MODEL_ID,
+      dtype: DTYPE,
+      max_new_tokens: 512
+    }
   });
 }
 
-/* ============ Оркестратор ============ */
-async function resolveAnswer(q){
-  const t0 = Date.now();
-  let data = null;
-  try {
-    const w = await searchWiki(q);
-    if (w){
-      const st = buildStructure(w.extract);
-      if (st) data = { ...st, thumb:w.thumb, url:w.url, ai:false };
-    }
-  } catch(e){ /* тихо уходим в фолбэк — без экрана ошибки */ }
-  if (!data) data = fallbackAnswer(q);
-  const wait = Math.max(0, 350 - (Date.now()-t0)); // лёгкий эффект «думания», но не дольше
-  setTimeout(()=>renderAnswer(data), wait);
+/* ============================================================
+   ПЕРЕКЛЮЧЕНИЕ ЭКРАНОВ
+   ============================================================ */
+function openChat(firstQuestion) {
+  document.getElementById('homePage').classList.add('hidden');
+  document.getElementById('chatPage').classList.add('active');
+  document.title = 'GT Local AI — чат';
+  conversation = [];
+  messagesEl.innerHTML = '';
+  streamBubble = null;
+  streamText = '';
+  generateResponse(firstQuestion);
+  chatInput.focus();
 }
 
-/* ============ События ============ */
-document.getElementById('mainForm').addEventListener('submit', e=>{
-  e.preventDefault();
-  const q = document.getElementById('mainInput').value.trim();
-  if (q) navigateToAsk(q);
-});
-document.getElementById('backBtn').addEventListener('click', showHome);
-document.querySelectorAll('.chip').forEach(c=>c.addEventListener('click', ()=>navigateToAsk(c.dataset.q)));
-window.addEventListener('hashchange', ()=>{ const q=getQueryFromRoute(); q?showAnswer(q):showHome(); });
+function goHome() {
+  document.getElementById('homePage').classList.remove('hidden');
+  document.getElementById('chatPage').classList.remove('active');
+  document.getElementById('askInput').value = '';
+  document.getElementById('askInput').focus();
+  document.title = 'GT Local AI — Qwen 2.5 в браузере';
+}
 
-const init = getQueryFromRoute();
-init ? showAnswer(init) : showHome();
+/* ============================================================
+   СОБЫТИЯ
+   ============================================================ */
+document.getElementById('askForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = document.getElementById('askInput').value.trim();
+  if (q) openChat(q);
+});
+
+document.getElementById('chatForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = chatInput.value.trim();
+  if (!q || isGenerating) return;
+  chatInput.value = '';
+  generateResponse(q);
+});
+
+document.getElementById('backBtn').addEventListener('click', goHome);
+
+document.querySelectorAll('.chip').forEach(chip => {
+  chip.addEventListener('click', () => {
+    const q = chip.dataset.q;
+    if (q) openChat(q);
+  });
+});
+
+chatInput.addEventListener('focus', () => scrollToBottom());
+
+/* ============================================================
+   ПРЕДЗАГРУЗКА МОДЕЛИ (по желанию — можно убрать)
+   ============================================================ */
+// Начинаем загрузку сразу, чтобы к первому вопросу модель уже была готова
+setModelStatus('loading', 'Начинаю загрузку модели…');
+worker.postMessage({
+  type: 'load',
+  payload: { modelId: MODEL_ID, dtype: DTYPE }
+});
+
+// Автофокус на главной
+document.getElementById('askInput').focus();
 </script>
 </body>
 </html>
